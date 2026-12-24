@@ -1,0 +1,38 @@
+name: greenhouse
+
+x-python: &python
+  build: ./python
+  image: greenhouse-python
+  restart: unless-stopped
+  volumes:
+    - ./config:/config:ro
+    - cache:/cache
+    - models:/models
+
+volumes:
+  mosquitto-data:
+  influx-data:
+  influx-config:
+  grafana-data:
+  cache:
+  models:
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/mosquitto/config/start.sh"]
+    environment:
+      MQTT_SIMULATOR_PASSWORD: ${MQTT_SIMULATOR_PASSWORD}
+      MQTT_GATEWAY_PASSWORD: ${MQTT_GATEWAY_PASSWORD}
+      MQTT_NODERED_PASSWORD: ${MQTT_NODERED_PASSWORD}
+      MQTT_OPERATOR_PASSWORD: ${MQTT_OPERATOR_PASSWORD}
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./mosquitto:/mosquitto/config:ro
+      - mosquitto-data:/mosquitto/data
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 1883"]
+      interval: 3s
+      retries: 10

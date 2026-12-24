@@ -1,0 +1,66 @@
+{
+  "site": {
+    "latitude": 42.35,
+    "longitude": 13.5,
+    "timezone": "Europe/Rome",
+    "weather_start": "2026-04-15",
+    "weather_stop": "2026-06-30"
+  },
+  "no_water_hours": [11, 16],
+  "tank": {
+    "capacity_l": 2000,
+    "roof_area_m2": 80,
+    "min_percent": 10
+  },
+  "crops": {
+    "tomato": {
+      "day_temp": [21, 27],
+      "night_temp": [15, 18],
+      "max_rh": 85,
+      "vwc": [25, 32],
+      "kc": 1.1
+    },
+    "lettuce": {
+      "day_temp": [16, 22],
+      "night_temp": [10, 14],
+      "max_rh": 80,
+      "vwc": [28, 34],
+      "kc": 0.8
+    }
+  },
+  "zones": {
+    "zone1": { "crop": "tomato", "area_m2": 20, "irrigation": "threshold" },
+    "zone2": { "crop": "tomato", "area_m2": 20, "irrigation": "forecast" },
+    "zone3": { "crop": "lettuce", "area_m2": 20, "irrigation": "threshold" }
+  },
+  "probes": [
+    {
+      "id": "probe-1",
+      "zone": "zone1",
+      "url": "coap://simulator/zone1",
+      "mode": "observe"
+    },
+    {
+      "id": "probe-2",
+      "zone": "zone2",
+      "url": "coap://simulator/zone2",
+      "mode": "observe"
+    },
+    {
+      "id": "probe-3",
+      "zone": "zone3",
+      "url": "coap://simulator/zone3",
+      "mode": "observe"
+    },
+    {
+      "id": "bench-1",
+      "zone": "bench",
+      "url": "coap://emulator/bench",
+      "mode": "poll",
+      "calibration": {
+        "raw_dry": 3200,
+        "raw_wet": 1350
+      }
+    }
+  ]
+}

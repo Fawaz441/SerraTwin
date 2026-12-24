@@ -1,0 +1,21 @@
+user simulator
+topic write greenhouse/+/climate
+topic write greenhouse/+/water
+topic write greenhouse/site/+
+topic write greenhouse/+/actuator/+/state
+topic write greenhouse/status/simulator
+topic read greenhouse/+/actuator/+/cmd
+topic read greenhouse/+/fault
+
+user gateway
+topic write greenhouse/+/soil
+topic write greenhouse/status/+
+topic read greenhouse/+/actuator/valve/state
+
+user nodered
+topic read greenhouse/#
+topic write greenhouse/+/actuator/+/cmd
+topic write greenhouse/status/nodered
+
+user operator
+topic readwrite greenhouse/#
