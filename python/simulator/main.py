@@ -16,7 +16,7 @@ from .probes import SoilProbe, serve
 
 SPEED = float(os.environ.get("SIM_SPEED", "60"))
 CONFIG = json.load(open(os.environ.get("CONFIG_PATH", "/config/greenhouse.json")))
-STATUS = "/greenhouse/status/simulator"
+STATUS = "greenhouse/status/simulator"
 TICK_S = 1.0
 PUBLISH_EVERY = 2
 STEP_S = 60
@@ -81,6 +81,7 @@ class Greenhouse:
             f"greenhouse/{topic}", json.dumps(body), qos=qos, retain=retain
         )
 
+    # publishing actuator state, cmd and source
     def publish_state(
         self, name: str, actuator: str, cmd_id=None, source="device"
     ) -> None:
@@ -95,7 +96,7 @@ class Greenhouse:
     # commands and faults
     def handle(self, topic: str, payload: bytes) -> None:
         parts = topic.split("/")
-        name = parts[1]
+        name = parts[1]  # greenhouse/<zone_name>/actuator/<actuator_name>/cmd
         try:
             body = json.loads(payload)
             if name not in self.zones or not isinstance(body, dict):
@@ -116,13 +117,13 @@ class Greenhouse:
                 "off",
             ):
                 raise ValueError("unknown actuator or state")
+            if actuator == "valve":
+                minutes = min(float(body.get("max_minutes", 45)), 120)
+                self.valve_deadline[name] = self.now + minutes * 60
         except (ValueError, KeyError) as error:
             print(f"rejected message on {topic}: {error}", flush=True)
             return
         self.zones[name].actuators[actuator] = wanted == "on"
-        if actuator == "valve":
-            minutes = min(float(body.get("max_minutes", 45)), 120)
-            self.valve_deadline[name] = self.now + minutes * 60
         self.publish_state(
             name, actuator, body.get("cmd_id"), body.get("source", "unknown")
         )
@@ -153,8 +154,11 @@ class Greenhouse:
     def collect_rain(self, weather, dt: float) -> None:
         tank = CONFIG["tank"]
         self.tank_l += weather.rain * tank["roof_area_m2"] * dt / 3600
+        # is it just after midnight ?
         if (self.now % 86400) < dt:
-            self.tank_l = max(self.tank_l, tank["capacity_l"] * 0.8)
+            self.tank_l = max(
+                self.tank_l, tank["capacity_l"] * 0.8
+            )  # we fill it up to at least 80%
         self.tank_l = min(max(self.tank_l, 0), tank["capacity_l"])
 
     def publish_telemetry(self) -> None:

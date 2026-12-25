@@ -4,7 +4,7 @@
     "longitude": 13.5,
     "timezone": "Europe/Rome",
     "weather_start": "2026-04-15",
-    "weather_stop": "2026-06-30"
+    "weather_end": "2026-06-30"
   },
   "no_water_hours": [11, 16],
   "tank": {
@@ -34,33 +34,8 @@
     "zone3": { "crop": "lettuce", "area_m2": 20, "irrigation": "threshold" }
   },
   "probes": [
-    {
-      "id": "probe-1",
-      "zone": "zone1",
-      "url": "coap://simulator/zone1",
-      "mode": "observe"
-    },
-    {
-      "id": "probe-2",
-      "zone": "zone2",
-      "url": "coap://simulator/zone2",
-      "mode": "observe"
-    },
-    {
-      "id": "probe-3",
-      "zone": "zone3",
-      "url": "coap://simulator/zone3",
-      "mode": "observe"
-    },
-    {
-      "id": "bench-1",
-      "zone": "bench",
-      "url": "coap://emulator/bench",
-      "mode": "poll",
-      "calibration": {
-        "raw_dry": 3200,
-        "raw_wet": 1350
-      }
-    }
+    { "id": "probe-1", "zone": "zone1", "url": "coap://simulator/zone1" },
+    { "id": "probe-2", "zone": "zone2", "url": "coap://simulator/zone2" },
+    { "id": "probe-3", "zone": "zone3", "url": "coap://simulator/zone3" }
   ]
 }

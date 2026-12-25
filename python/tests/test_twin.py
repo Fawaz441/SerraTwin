@@ -34,8 +34,8 @@ def test_plants_dry_the_soil_faster_in_the_sun():
 
 def test_water_is_conserved():
     z = simulate(zone(valve=True), NIGHT, 1)
-    assert z.liters_total == 240
-    simulate(zone(), NIGHT, 1)  # ?
+    assert z.liters_total == 240  # valve flow per min == 4L
+    # simulate(zone(), NIGHT, 1)  # ?
     assert z.vwc > FIELD_CAPACITY and z.drained_total > 0
 
 
