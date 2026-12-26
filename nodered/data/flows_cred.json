@@ -1,0 +1,10 @@
+{
+    "f8d25a9951bf2d82": {
+        "user": "nodered",
+        "password": "${MQTT_NODERED_PASSWORD}"
+    },
+    "9d2f0dba4188fbe3": {},
+    "67b4be6d9ee993dc": {},
+    "fb7dc6edf6652593": {},
+    "b886498d1da5ab5c": {}
+}

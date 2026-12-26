@@ -78,3 +78,58 @@ services:
       test: ["CMD", "influx", "ping"]
       interval: 5s
       retries: 12
+  
+  node-red:
+    image: nodered/node-red:4.0
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Rome
+      SIM_SPEED: ${SIM_SPEED}
+      MQTT_NODERED_PASSWORD: ${MQTT_NODERED_PASSWORD}
+      INFLUX_URL: http://influxdb:8086
+      INFLUX_ORG: ${INFLUX_ORG}
+      INFLUX_BUCKET: ${INFLUX_BUCKET}
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+      ML_URL: http://ml-service:8000
+      TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      TELEGRAM_API: ${TELEGRAM_API:-https://api.telegram.org}
+    ports: ["127.0.0.1:1880:1880"]
+    volumes:
+      - ./nodered/data:/data
+      - ./config:/config:ro
+
+    depends_on:
+      influxdb : { condition: service_healthy }
+      mosquitto: { condition: service_healthy }
+
+  trainer:
+    <<: *python
+    restart: "no"
+    command: ["sh", "-c", "test -f /models/soil.joblib || python -m ml.train"]
+
+  ml-service:
+    <<: *python
+    command: ["uvicorn", "ml.service:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-keep-alive", "30"]
+    environment:
+      OMP_NUM_THREADS: "1"
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      trainer: { condition: service_completed_successfully }
+
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      INFLUX_ORG: ${INFLUX_ORG}
+      INFLUX_BUCKET: ${INFLUX_BUCKET}
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+    ports: ["127.0.0.1:3001:3000"]
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/dashboards:ro
+    depends_on:
+      influxdb: { condition: service_healthy }

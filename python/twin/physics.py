@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from math import exp
 
 SUBSTRATE_MM = 40.0  # water the root zone would hold at 100 % moisture, in mm
+"""Water the root zone would hold at 100% moisture"""
+
 FIELD_CAPACITY = 36.0  # % VWC above which water drains away
 WILTING_POINT = 10.0  # % VWC below which plants can no longer extract water
 VALVE_LPM = 4.0  # valve flow when open, litres per simulated minute
