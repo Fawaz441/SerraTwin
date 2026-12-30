@@ -71,7 +71,7 @@
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
-        "initialize": "// Code added here will be run once\n// whenever the node is started.\nconst config = global.get(\"config\");\nconst SPEED = Number(env.get(\"SIM_SPEED\") || 60);\n\nconst simMinutes = (minutes) => (minutes * 60_000) / SPEED;\nconst round = (value, digits = 2) => Number(value.toFixed(digits));\nconst isFresh = (reading, now) => Boolean(reading) && now - reading.ts < 20_000;\n\nfunction newState() {\n    const zones = {};\n    for (const name of Object.keys(config.zones)) {\n        zones[name] = { reported: {}, sent: {}, manual: null, dose: null, soakUntil: 0, forecast: null };\n    }\n    return { zones, site: {}, status: {}, alarms: {} };\n}\n\n\nfunction hysteresis(value, onAt, offAt, current) {\n    const rising = onAt > offAt;\n    if (rising ? value >= onAt : value <= onAt) return true;\n    if (rising ? value <= offAt : value >= offAt) return false;\n    return Boolean(current);\n}\n\nconst PRIORITY = [\"safety\", \"manual\", \"schedule\", \"forecast\", \"threshold\"];\n\nfunction arbitrate(proposals) {\n    for (const source of PRIORITY) {\n        const proposal = proposals[source];\n        if (proposal) return { source, ...proposal };\n    }\n    return null;\n}\n\n\nconst escapeTag = (text) => String(text).replace(/[ ,=]/g, \"\\\\$&\");\nconst escapeString = (text) => String(text).replace(/[\"\\\\]/g, \"\\\\$&\");\n\nfunction toLine(measurement, tags, fields, ts) {\n    const tagText = Object.entries(tags)\n        .filter(([, value]) => value !== undefined)\n        .map(([key, value]) => `,${key}=${escapeTag(value)}`).join(\"\");\n    const fieldText = Object.entries(fields)\n        .filter(([, value]) => [\"number\", \"string\", \"boolean\"].includes(typeof value))\n        .map(([key, value]) => `${key}=${typeof value === \"string\" ? `\"${escapeString(value)}\"` : value}`).join(\",\");\n    return `${measurement}${tagText} ${fieldText} ${ts}`;\n}\n\nglobal.set(\"helpers\", { simMinutes, round, isFresh, newState, hysteresis, arbitrate, toLine });\nif (!global.get(\"state\")) global.set(\"state\", newState());\nnode.status({ fill: \"green\", text: \"ready\" });\n",
+        "initialize": "// Code added here will be run once\n// whenever the node is started.\nconst config = global.get(\"config\");\nconst SPEED = Number(env.get(\"SIM_SPEED\") || 60);\n\nconst simMinutes = (minutes) => (minutes * 60_000) / SPEED;\nconst round = (value, digits = 2) => Number(value.toFixed(digits));\nconst isFresh = (reading, now) => Boolean(reading) && now - reading.ts < 20_000;\n\nfunction newState() {\n    const zones = {};\n    for (const name of Object.keys(config.zones)) {\n        zones[name] = { reported: {}, sent: {}, manual: null, dose: null, waitUntil: 0, forecast: null };\n    }\n    return { zones, site: {}, status: {}, alarms: {} };\n}\n\n\nfunction hysteresis(value, onAt, offAt, current) {\n    const rising = onAt > offAt;\n    if (rising ? value >= onAt : value <= onAt) return true;\n    if (rising ? value <= offAt : value >= offAt) return false;\n    return Boolean(current);\n}\n\nconst PRIORITY = [\"safety\", \"manual\", \"schedule\", \"forecast\", \"threshold\"];\n\nfunction arbitrate(proposals) {\n    for (const source of PRIORITY) {\n        const proposal = proposals[source];\n        if (proposal) return { source, ...proposal };\n    }\n    return null;\n}\n\n\nconst escapeTag = (text) => String(text).replace(/[ ,=]/g, \"\\\\$&\");\nconst escapeString = (text) => String(text).replace(/[\"\\\\]/g, \"\\\\$&\");\n\nfunction toLine(measurement, tags, fields, ts) {\n    const tagText = Object.entries(tags)\n        .filter(([, value]) => value !== undefined)\n        .map(([key, value]) => `,${key}=${escapeTag(value)}`).join(\"\");\n    const fieldText = Object.entries(fields)\n        .filter(([, value]) => [\"number\", \"string\", \"boolean\"].includes(typeof value))\n        .map(([key, value]) => `${key}=${typeof value === \"string\" ? `\"${escapeString(value)}\"` : value}`).join(\",\");\n    return `${measurement}${tagText} ${fieldText} ${ts}`;\n}\n\nglobal.set(\"helpers\", { simMinutes, round, isFresh, hysteresis, arbitrate, toLine });\nif (!global.get(\"state\")) global.set(\"state\", newState());\nnode.status({ fill: \"green\", text: \"ready\" });\n",
         "finalize": "",
         "libs": [],
         "x": 470,
@@ -81,49 +81,24 @@
         ]
     },
     {
-        "id": "c89159b3561af11d",
-        "type": "link in",
-        "z": "30151055e2bc0119",
-        "name": "check reading",
-        "links": [],
-        "x": 385,
-        "y": 200,
-        "wires": [
-            [
-                "ebf89ce4f5932a57"
-            ]
-        ]
-    },
-    {
         "id": "ebf89ce4f5932a57",
         "type": "function",
         "z": "30151055e2bc0119",
         "name": "validate",
-        "func": "const { round } = global.get(\"helpers\");\nconst RANGES = {\n    climate: { air_temp: [-30, 60], rh: [0, 100], light: [0, 1500] },\n    soil: { vwc: [0, 100] },\n    water: { flow_lpm: [0, 50], liters_total: [0, 1e9] },\n    weather: { temp: [-40, 60], rh: [0, 100], wind: [0, 80], rain: [0, 300], radiation: [0, 1500], hour: [0, 24] },\n    tank: { percent: [0, 100] },\n};\nconst now = msg.now ?? Date.now();\nconst [, zone, kind, actuator] = msg.topic.split(\"/\");\n\nfunction accept(reading) {\n    msg.reading = { zone, kind, ts: now, ...reading };\n    return msg;\n}\n\nfunction reject(reason) {\n    msg.rejected = `${msg.topic}: ${reason}`;\n    return msg;\n}\n\nfunction vpd(temp, rh) {\n    const saturation = 0.6108 * Math.exp((17.27 * temp) / (temp + 237.3));\n    return round(saturation * (1 - rh / 100), 3);\n}\n\nif (zone === \"status\") {\n    return accept({ kind: \"status\", name: kind, body: { online: msg.payload === \"online\" } });\n}\n\nlet body;\ntry {\n    body = JSON.parse(msg.payload);\n} catch {\n    return reject(\"not JSON\");\n}\nif (body === null || typeof body !== \"object\") return reject(\"not an object\");\n\nconst ts = Math.abs(now - body.ts) < 60_000 ? body.ts : now;\nif (kind === \"actuator\") {\n    if (![\"on\", \"off\"].includes(body.state)) return reject(\"bad state\");\n    return accept({ name: actuator, body, ts });\n}\nconst ranges = RANGES[kind];\nif (!ranges) return reject(\"unknown kind\");\nfor (const [field, [min, max]] of Object.entries(ranges)) {\n    const value = body[field];\n    if (typeof value !== \"number\" || !(value >= min && value <= max)) return reject(`${field}=${value}`);\n}\nif (kind === \"climate\") body.vpd = vpd(body.air_temp, body.rh);\nreturn accept({ name: body.probe, body, ts });\n",
+        "func": "const { round } = global.get(\"helpers\");\nconst RANGES = {\n    climate: { air_temp: [-30, 60], rh: [0, 100], light: [0, 1500] },\n    soil: { vwc: [0, 100] },\n    water: { flow_lpm: [0, 50], liters_total: [0, 1e9] },\n    weather: { temp: [-40, 60], rh: [0, 100], wind: [0, 80], rain: [0, 300], radiation: [0, 1500], hour: [0, 24] },\n    tank: { percent: [0, 100] },\n};\nconst now = Date.now();\nconst [, zone, kind, actuator] = msg.topic.split(\"/\");\n\nfunction accept(reading) {\n    msg.reading = { zone, kind, ts: now, ...reading };\n    return msg;\n}\n\nfunction reject(reason) {\n    msg.rejected = `${msg.topic}: ${reason}`;\n    return msg;\n}\n\nfunction vpd(temp, rh) {\n    const saturation = 0.6108 * Math.exp((17.27 * temp) / (temp + 237.3));\n    return round(saturation * (1 - rh / 100), 3);\n}\n\nif (zone === \"status\") {\n    return accept({ kind: \"status\", name: kind, body: { online: msg.payload === \"online\" } });\n}\n\nlet body;\ntry {\n    body = JSON.parse(msg.payload);\n} catch {\n    return reject(\"not JSON\");\n}\nif (body === null || typeof body !== \"object\") return reject(\"not an object\");\n\nconst ts = Math.abs(now - body.ts) < 60_000 ? body.ts : now;\nif (kind === \"actuator\") {\n    if (![\"on\", \"off\"].includes(body.state)) return reject(\"bad state\");\n    return accept({ name: actuator, body, ts });\n}\nconst ranges = RANGES[kind];\nif (!ranges) return reject(\"unknown kind\");\nfor (const [field, [min, max]] of Object.entries(ranges)) {\n    const value = body[field];\n    if (typeof value !== \"number\" || !(value >= min && value <= max)) return reject(`${field}=${value}`);\n}\nif (kind === \"climate\") body.vpd = vpd(body.air_temp, body.rh);\nreturn accept({ name: body.probe, body, ts });\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 580,
-        "y": 200,
+        "x": 700,
+        "y": 300,
         "wires": [
             [
-                "d4aa7a2651c05dd3"
+                "0d8e460564df4a2f"
             ]
         ]
-    },
-    {
-        "id": "d4aa7a2651c05dd3",
-        "type": "link out",
-        "z": "30151055e2bc0119",
-        "name": "return",
-        "mode": "return",
-        "links": [],
-        "x": 775,
-        "y": 200,
-        "wires": []
     },
     {
         "id": "85568dc83e741b03",
@@ -142,7 +117,7 @@
         "y": 280,
         "wires": [
             [
-                "8e909520122d1e1d"
+                "ebf89ce4f5932a57"
             ]
         ]
     },
@@ -163,25 +138,7 @@
         "y": 340,
         "wires": [
             [
-                "8e909520122d1e1d"
-            ]
-        ]
-    },
-    {
-        "id": "8e909520122d1e1d",
-        "type": "link call",
-        "z": "30151055e2bc0119",
-        "name": "check reading",
-        "links": [
-            "c89159b3561af11d"
-        ],
-        "linkType": "static",
-        "timeout": "30",
-        "x": 700,
-        "y": 300,
-        "wires": [
-            [
-                "0d8e460564df4a2f"
+                "ebf89ce4f5932a57"
             ]
         ]
     },
@@ -270,7 +227,8 @@
         "y": 180,
         "wires": [
             [
-                "c468643796a8b2bb"
+                "c468643796a8b2bb",
+                "ec6ff2761c8fab84"
             ]
         ]
     },
@@ -373,25 +331,29 @@
         "wires": []
     },
     {
-        "id": "9c76c4ac704e9644",
-        "type": "link in",
-        "z": "b198795d8e5f9279",
-        "name": "decide",
-        "links": [],
-        "x": 415,
-        "y": 440,
-        "wires": [
-            [
-                "e82322ef3db777e8"
-            ]
-        ]
+        "id": "ec6ff2761c8fab84",
+        "type": "debug",
+        "z": "30151055e2bc0119",
+        "d": true,
+        "name": "view lines being sent",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1620,
+        "y": 80,
+        "wires": []
     },
     {
         "id": "e82322ef3db777e8",
         "type": "function",
         "z": "b198795d8e5f9279",
         "name": "plan climate",
-        "func": "const { arbitrate, hysteresis, isFresh } = global.get(\"helpers\");\nconst config = global.get(\"config\");\nconst state = msg.state ?? global.get(\"state\");\nconst weather = state.site.weather;\n\nfunction planClimate(zone, crop) {\n    const { air_temp, rh } = zone.climate;\n    const current = (name) => zone.reported[name]?.on;\n    const [low, high] = weather.hour >= 7 && weather.hour < 20 ? crop.day_temp : crop.night_temp;\n\n    const tooHot = hysteresis(air_temp, high, high - 2, current(\"vent\"));\n    const tooHumid = hysteresis(rh, crop.max_rh, crop.max_rh - 8, current(\"vent\")) && air_temp > low + 2;\n    const storm = weather.wind > 6 || weather.rain > 1;\n\n    const vent = arbitrate({\n        safety: storm && { on: false, reason: \"wind or rain\" },\n        threshold: { on: tooHot || tooHumid, reason: tooHot ? \"too hot\" : \"humidity\" },\n    });\n    const heater = arbitrate({\n        safety: vent.on && { on: false, reason: \"vent is open\" },\n        threshold: { on: hysteresis(air_temp, low, low + 1.5, current(\"heater\")), reason: \"temperature\" },\n    });\n    const fan = arbitrate({\n        safety: !vent.on && { on: false, reason: \"vent is closed\" },\n        threshold: { on: hysteresis(air_temp, high + 1.5, high, current(\"fan\")), reason: \"temperature\" },\n    });\n    return { vent, heater, fan };\n}\n\nmsg.plans = {};\nfor (const [name, zone] of Object.entries(state.zones)) {\n    const crop = config.crops[config.zones[name].crop];\n    msg.plans[name] = isFresh(zone.climate, msg.now) && weather ? planClimate(zone, crop) : {};\n}\nreturn msg;\n",
+        "func": "const { arbitrate, hysteresis, isFresh } = global.get(\"helpers\");\nconst config = global.get(\"config\");\nconst state = global.get(\"state\");\nconst weather = state.site.weather;\n\nfunction planClimate(zone, crop) {\n    const { air_temp, rh } = zone.climate;\n    const current = (name) => zone.reported[name]?.on;\n    const [low, high] = weather.hour >= 7 && weather.hour < 20 ? crop.day_temp : crop.night_temp;\n\n    const tooHot = hysteresis(air_temp, high, high - 2, current(\"vent\"));\n    const tooHumid = hysteresis(rh, crop.max_rh, crop.max_rh - 8, current(\"vent\")) && air_temp > low + 2;\n    const storm = weather.wind > 6 || weather.rain > 1;\n\n    const vent = arbitrate({\n        safety: storm && { on: false, reason: \"wind or rain\" },\n        threshold: { on: tooHot || tooHumid, reason: tooHot ? \"too hot\" : \"humidity\" },\n    });\n\n    const heater = arbitrate({\n        safety: vent.on && { on: false, reason: \"vent is open\" },\n        threshold: { on: hysteresis(air_temp, low, low + 1.5, current(\"heater\")), reason: \"temperature\" },\n    });\n    const fan = arbitrate({\n        safety: !vent.on && { on: false, reason: \"vent is closed\" },\n        threshold: { on: hysteresis(air_temp, high + 1.5, high, current(\"fan\")), reason: \"temperature\" },\n    });\n    return { vent, heater, fan };\n}\n\nmsg.plans = {};\nfor (const [name, zone] of Object.entries(state.zones)) {\n    const crop = config.crops[config.zones[name].crop];\n    msg.plans[name] = isFresh(zone.climate, msg.now) && weather ? planClimate(zone, crop) : {};\n}\nreturn msg;\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -411,7 +373,7 @@
         "type": "function",
         "z": "b198795d8e5f9279",
         "name": "plan irrigation",
-        "func": "const { arbitrate, hysteresis, isFresh, round, simMinutes } = global.get(\"helpers\");\nconst config = global.get(\"config\");\nconst state = msg.state ?? global.get(\"state\");\nconst now = msg.now;\nconst SUBSTRATE_MM = 40;\nconst MIN_DOSE = 3;\n\nconst litersFor = (vwcIncrease, area) => (vwcIncrease / 100) * SUBSTRATE_MM * area;\n\nfunction forecastIrrigation(zone, crop, area) {\n    const [min, max] = crop.vwc;\n    const { vwc } = zone.soil;\n    const total = zone.water?.liters_total;\n    if (total === undefined) return null;\n\n    if (zone.dose) {\n        const { from, liters, startedAt } = zone.dose;\n        const finished = total >= from + liters;\n        const aborted = total < from || now - startedAt > simMinutes(40);\n        if (!finished && !aborted) return { on: true, reason: `dose of ${round(liters, 0)} L` };\n        zone.dose = null;\n        zone.soakUntil = now + simMinutes(60);\n    }\n    if (now < zone.soakUntil) return { on: false, reason: \"soaking\" };\n    if (vwc < min - 1) return null;\n    if (vwc > max - MIN_DOSE) return { on: false, reason: \"soil is wet enough\" };\n\n    const forecast = zone.forecast;\n    if (!forecast || now - forecast.ts > simMinutes(60)) return null;\n    const lowest = Math.min(...forecast.vwc);\n    if (lowest >= min + 0.5) return { on: false, reason: \"no dry spell ahead\" };\n    zone.dose = { from: total, liters: litersFor(max - vwc, area), startedAt: now };\n    return { on: true, reason: `forecast ${round(lowest, 1)} %` };\n}\n\nfunction planValve(name, zone) {\n    const { crop: cropName, area_m2, irrigation } = config.zones[name];\n    const crop = config.crops[cropName];\n    const proposals = {};\n\n    if (!(state.site.tank?.percent >= config.tank.min_percent)) {\n        proposals.safety = { on: false, reason: \"tank is low\" };\n    }\n    if (zone.manual && now < zone.manual.until) {\n        proposals.manual = { on: zone.manual.on, reason: \"operator\" };\n    } else zone.manual = null;\n\n    const [from, until] = config.no_water_hours;\n    const hour = state.site.weather?.hour;\n    if (hour >= from && hour < until) {\n        zone.dose = null;\n        proposals.schedule = { on: false, reason: `no water from ${from}:00 to ${until}:00` };\n    } else if (!isFresh(zone.soil, now)) {\n        proposals.threshold = { on: false, reason: \"no soil data\" };\n    } else {\n        if (irrigation === \"forecast\") proposals.forecast = forecastIrrigation(zone, crop, area_m2);\n        const [min, max] = crop.vwc;\n        proposals.threshold = {\n            on: hysteresis(zone.soil.vwc, min, max, zone.reported.valve?.on), reason: \"soil moisture\"\n        };\n    }\n    return arbitrate(proposals);\n}\n\nfor (const [name, zone] of Object.entries(state.zones)) msg.plans[name].valve = planValve(name, zone);\nreturn msg;\n\n",
+        "func": "const { arbitrate, hysteresis, isFresh, round, simMinutes } = global.get(\"helpers\");\nconst config = global.get(\"config\");\nconst state = global.get(\"state\");\nconst now = msg.now;\nconst SUBSTRATE_MM = 40;\nconst MIN_DOSE = 3;\n\nconst litersFor = (vwcIncrease, area) => (vwcIncrease / 100) * SUBSTRATE_MM * area;\n\nfunction forecastIrrigation(zone, crop, area) {\n    const [min, max] = crop.vwc;\n    const { vwc } = zone.soil;\n    const total = zone.water?.liters_total;\n    if (total === undefined) return null;\n\n    if (zone.dose) {\n        const { from, liters, startedAt } = zone.dose;\n        const finished = total >= from + liters;\n        const aborted = total < from || now - startedAt > simMinutes(40);\n        if (!finished && !aborted) return { on: true, reason: `dose of ${round(liters, 0)} L` };\n        zone.dose = null;\n        zone.waitUntil = now + simMinutes(60);\n    }\n    if (now < zone.waitUntil) return { on: false, reason: \"soaking\" };\n    if (vwc < min - 1) return null;\n    if (vwc > max - MIN_DOSE) return { on: false, reason: \"soil is wet enough\" };\n\n    const forecast = zone.forecast;\n    if (!forecast || now - forecast.ts > simMinutes(60)) return null;\n    const lowest = Math.min(...forecast.vwc);\n    if (lowest >= min + 0.5) return { on: false, reason: \"no dry spell ahead\" };\n    zone.dose = { from: total, liters: litersFor(max - vwc, area), startedAt: now };\n    return { on: true, reason: `forecast ${round(lowest, 1)} %` };\n}\n\nfunction planValve(name, zone) {\n    const { crop: cropName, area_m2, irrigation } = config.zones[name];\n    const crop = config.crops[cropName];\n    const proposals = {};\n\n    if (!(state.site.tank?.percent >= config.tank.min_percent)) {\n        proposals.safety = { on: false, reason: \"tank is low\" };\n    }\n    if (zone.manual && now < zone.manual.until) {\n        proposals.manual = { on: zone.manual.on, reason: \"operator\" };\n    } else zone.manual = null;\n\n    const [from, until] = config.no_water_hours;\n    const hour = state.site.weather?.hour;\n    if (hour >= from && hour < until) {\n        zone.dose = null;\n        proposals.schedule = { on: false, reason: `no water from ${from}:00 to ${until}:00` };\n    } else if (!isFresh(zone.soil, now)) {\n        proposals.threshold = { on: false, reason: \"no soil data\" };\n    } else {\n        if (irrigation === \"forecast\") proposals.forecast = forecastIrrigation(zone, crop, area_m2);\n        const [min, max] = crop.vwc;\n        proposals.threshold = {\n            on: hysteresis(zone.soil.vwc, min, max, zone.reported.valve?.on), reason: \"soil moisture\"\n        };\n    }\n    return arbitrate(proposals);\n}\n\nfor (const [name, zone] of Object.entries(state.zones)) msg.plans[name].valve = planValve(name, zone);\nreturn msg;\n\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -431,7 +393,7 @@
         "type": "function",
         "z": "b198795d8e5f9279",
         "name": "reconcile",
-        "func": "const state = msg.state ?? global.get(\"state\");\nconst now = msg.now;\n\nmsg.commands = [];\nfor (const [name, actuators] of Object.entries(msg.plans)) {\n    const zone = state.zones[name];\n    for (const [actuator, wanted] of Object.entries(actuators)) {\n        if (zone.reported[actuator]?.on === wanted.on) {\n            delete zone.sent[actuator];\n            continue;\n        }\n        const sent = zone.sent[actuator];\n        if (sent?.on === wanted.on && now - sent.at < 4_000) continue;\n        const first = sent?.on === wanted.on ? sent.first : now;\n        zone.sent[actuator] = { on: wanted.on, at: now, first };\n        msg.commands.push({\n            topic: `greenhouse/${name}/actuator/${actuator}/cmd`,\n            payload: {\n                cmd_id: RED.util.generateId().slice(0, 8), state: wanted.on ? \"on\" : \"off\",\n                source: wanted.source, reason: wanted.reason, max_minutes: 45, ts: now\n            },\n        });\n    }\n}\nreturn msg;\n",
+        "func": "const state = global.get(\"state\");\nconst now = msg.now;\n\nmsg.commands = [];\nfor (const [name, actuators] of Object.entries(msg.plans)) {\n    const zone = state.zones[name];\n    for (const [actuator, wanted] of Object.entries(actuators)) {\n        if (zone.reported[actuator]?.on === wanted.on) {\n            delete zone.sent[actuator];\n            continue;\n        }\n        const sent = zone.sent[actuator];\n        if (sent?.on === wanted.on && now - sent.at < 4_000) continue;\n        const first = sent?.on === wanted.on ? sent.first : now;\n        zone.sent[actuator] = { on: wanted.on, at: now, first };\n        msg.commands.push({\n            topic: `greenhouse/${name}/actuator/${actuator}/cmd`,\n            payload: {\n                cmd_id: RED.util.generateId().slice(0, 8), state: wanted.on ? \"on\" : \"off\",\n                source: wanted.source, reason: wanted.reason, max_minutes: 45, ts: now\n            },\n        });\n    }\n}\nreturn msg;\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -451,7 +413,7 @@
         "type": "function",
         "z": "b198795d8e5f9279",
         "name": "check faults",
-        "func": "const { isFresh } = global.get(\"helpers\");\nconst config = global.get(\"config\");\nconst state = msg.state ?? global.get(\"state\");\nconst now = msg.now;\nconst HOLD_MS = 8_000;\n\nconst found = {\n    \"site/tank_low\": state.site.tank?.percent < config.tank.min_percent && \"The water tank is almost empty\",\n};\nfor (const [device, online] of Object.entries(state.status)) {\n    found[`${device}/offline`] = !online && `${device} stopped responding`;\n}\nfor (const [name, zone] of Object.entries(state.zones)) {\n    const valve = zone.reported.valve;\n    const settled = valve && now - valve.since > HOLD_MS && isFresh(zone.water, now);\n    found[`${name}/valve_stuck`] = settled && valve.on && zone.water.flow_lpm < 0.1 &&\n        \"The valve reports open but no water is flowing\";\n    found[`${name}/leak`] = settled && !valve.on && zone.water.flow_lpm > 0.2 &&\n        `Water is flowing (${zone.water.flow_lpm} L/min) while the valve is closed`;\n    for (const [actuator, sent] of Object.entries(zone.sent)) {\n        found[`${name}/${actuator}_no_ack`] = now - sent.first > 12_000 && `The ${actuator} ignores commands`;\n    }\n}\nmsg.found = found;\nreturn msg;\n",
+        "func": "const { isFresh } = global.get(\"helpers\");\nconst config = global.get(\"config\");\nconst state = global.get(\"state\");\nconst now = msg.now;\nconst HOLD_MS = 8_000;\n\nconst found = {\n    \"site/tank_low\": state.site.tank?.percent < config.tank.min_percent && \"The water tank is almost empty\",\n};\nfor (const [device, online] of Object.entries(state.status)) {\n    found[`${device}/offline`] = !online && `${device} stopped responding`;\n}\nfor (const [name, zone] of Object.entries(state.zones)) {\n    const valve = zone.reported.valve;\n    const settled = valve && now - valve.since > HOLD_MS && isFresh(zone.water, now);\n    found[`${name}/valve_stuck`] = settled && valve.on && zone.water.flow_lpm < 0.1 &&\n        \"The valve reports open but no water is flowing\";\n    found[`${name}/leak`] = settled && !valve.on && zone.water.flow_lpm > 0.2 &&\n        `Water is flowing (${zone.water.flow_lpm} L/min) while the valve is closed`;\n    for (const [actuator, sent] of Object.entries(zone.sent)) {\n        found[`${name}/${actuator}_no_ack`] = now - sent.first > 12_000 && `The ${actuator} ignores commands`;\n    }\n}\nmsg.found = found;\nreturn msg;\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -471,7 +433,7 @@
         "type": "function",
         "z": "b198795d8e5f9279",
         "name": "raise alarms",
-        "func": "const { alarms } = msg.state ?? global.get(\"state\");\nconst { found, now } = msg;\n\nmsg.events = [];\nfor (const key of new Set([...Object.keys(found), ...Object.keys(alarms)])) {\n    const [place, type] = key.split(\"/\");\n    if (found[key] && !alarms[key]) {\n        alarms[key] = { since: now };\n        msg.events.push({ place, type, severity: \"critical\", message: found[key], ts: now });\n    } else if (!found[key] && alarms[key]) {\n        const seconds = Math.round((now - alarms[key].since) / 1000);\n        delete alarms[key];\n        msg.events.push({ place, type, severity: \"resolved\", message: `Resolved after ${seconds} s`, ts: now });\n    }\n}\nreturn msg;\n",
+        "func": "const { alarms } = global.get(\"state\");\nconst { found, now } = msg;\n\nmsg.events = [];\nfor (const key of new Set([...Object.keys(found), ...Object.keys(alarms)])) {\n    const [place, type] = key.split(\"/\");\n    if (found[key] && !alarms[key]) {\n        alarms[key] = { since: now };\n        msg.events.push({ place, type, severity: \"critical\", message: found[key], ts: now });\n    } else if (!found[key] && alarms[key]) {\n        const seconds = Math.round((now - alarms[key].since) / 1000);\n        delete alarms[key];\n        msg.events.push({ place, type, severity: \"resolved\", message: `Resolved after ${seconds} s`, ts: now });\n    }\n}\nreturn msg;\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -482,20 +444,9 @@
         "y": 440,
         "wires": [
             [
-                "961e2e80c8d8a80f"
+                "abd157bd7106c0c8"
             ]
         ]
-    },
-    {
-        "id": "961e2e80c8d8a80f",
-        "type": "link out",
-        "z": "b198795d8e5f9279",
-        "name": "return",
-        "mode": "return",
-        "links": [],
-        "x": 1465,
-        "y": 440,
-        "wires": []
     },
     {
         "id": "34440cf273eba295",
@@ -514,29 +465,11 @@
         "once": true,
         "onceDelay": "3",
         "topic": "",
-        "x": 460,
-        "y": 280,
+        "x": 390,
+        "y": 440,
         "wires": [
             [
-                "dbd3cf4be9c241ee"
-            ]
-        ]
-    },
-    {
-        "id": "dbd3cf4be9c241ee",
-        "type": "link call",
-        "z": "b198795d8e5f9279",
-        "name": "decide",
-        "links": [
-            "9c76c4ac704e9644"
-        ],
-        "linkType": "static",
-        "timeout": "30",
-        "x": 610,
-        "y": 280,
-        "wires": [
-            [
-                "abd157bd7106c0c8"
+                "e82322ef3db777e8"
             ]
         ]
     },
@@ -552,8 +485,8 @@
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 770,
-        "y": 280,
+        "x": 1490,
+        "y": 440,
         "wires": [
             [
                 "1b61784890ff3482"
@@ -580,8 +513,8 @@
         "correl": "",
         "expiry": "",
         "broker": "f8d25a9951bf2d82",
-        "x": 1010,
-        "y": 200,
+        "x": 1730,
+        "y": 360,
         "wires": []
     },
     {
@@ -593,8 +526,8 @@
         "links": [
             "852274f25330f86a"
         ],
-        "x": 1005,
-        "y": 260,
+        "x": 1685,
+        "y": 440,
         "wires": []
     },
     {
@@ -606,8 +539,8 @@
         "links": [
             "c93ae94c4fc2f33d"
         ],
-        "x": 1005,
-        "y": 320,
+        "x": 1685,
+        "y": 500,
         "wires": []
     },
     {
@@ -833,7 +766,8 @@
         "y": 220,
         "wires": [
             [
-                "74a59e798e43d0a1"
+                "74a59e798e43d0a1",
+                "3f9101d789bbc38f"
             ]
         ]
     },
@@ -936,6 +870,24 @@
         "statusType": "auto",
         "x": 2000,
         "y": 400,
+        "wires": []
+    },
+    {
+        "id": "3f9101d789bbc38f",
+        "type": "debug",
+        "z": "bce7b4d83e953c89",
+        "d": true,
+        "name": "telegram message poll response",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1110,
+        "y": 360,
         "wires": []
     }
 ]

@@ -44,15 +44,15 @@ class Dose:
     def __init__(self, high: float, is_due):
         self.high, self.is_due = high, is_due
         self.stop_at = None
-        self.soak_until = 0.0
+        self.wait_until = 0.0
 
     def __call__(self, zone: Zone, vwc: float, now: float) -> bool:
         if self.stop_at is not None:
             if zone.liters_total < self.stop_at:
                 return True
-            self.stop_at, self.soak_until = None, now + 3600
+            self.stop_at, self.wait_until = None, now + 3600
         if (
-            now < self.soak_until
+            now < self.wait_until
             or vwc > self.high - self.MIN_DOSE
             or not self.is_due(vwc, now)
         ):
